@@ -1,0 +1,74 @@
+name: Create Windows VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      tailscale_key:
+        description: 'Tailscale Auth Key'
+        required: true
+        type: string
+
+jobs:
+  create-vm:
+    runs-on: windows-latest
+    timeout-minutes: 480
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ github.event.inputs.tailscale_key }}
+      
+      - name: Get Tailscale IP
+        id: tailscale
+        run: |
+          $ip = (tailscale ip -4).Trim()
+          echo "ip=$ip" >> $env:GITHUB_OUTPUT
+          echo "Tailscale IP: $ip"
+        shell: pwsh
+      
+      - name: Configure Windows RDP
+        run: |
+          Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" -Name "UserAuthentication" -Value 0
+          net user nigganigga $fPJEKiYt%%V){R3xp@z9wv[ /add
+          net localgroup Administrators nigganigga /add
+          net localgroup "Remote Desktop Users" nigganigga /add
+          New-NetFirewallRule -DisplayName "RDP" -Direction Inbound -Protocol TCP -LocalPort 3389 -Action Allow
+          Write-Host "✅ Windows RDP configured"
+        shell: pwsh
+      
+      - name: Setup noVNC
+        run: |
+          git clone https://github.com/novnc/noVNC.git C:\novnc
+          git clone https://github.com/novnc/websockify.git C:\websockify
+          Start-Process -NoNewWindow -FilePath python -ArgumentList "C:\websockify\websockify.py", "--web=C:\novnc", "6080", "localhost:3389"
+          Write-Host "✅ noVNC started on port 6080"
+        shell: pwsh
+      
+      - name: Display Connection Info
+        run: |
+          Write-Host "=================================================="
+          Write-Host "WINDOWS VM READY"
+          Write-Host "=================================================="
+          Write-Host "Tailscale IP: ${{ steps.tailscale.outputs.ip }}"
+          Write-Host "Username: nigganigga"
+          Write-Host "Password: $fPJEKiYt%%V){R3xp@z9wv["
+          Write-Host "noVNC URL: http://${{ steps.tailscale.outputs.ip }}:6080/vnc.html"
+          Write-Host "=================================================="
+        shell: pwsh
+      
+      - name: Keep VM Alive
+        run: |
+          $hours = 6
+          $endTime = (Get-Date).AddHours($hours)
+          Write-Host "VM will run for $hours hours, expires at: $endTime"
+          while ((Get-Date) -lt $endTime) {
+            $remaining = [math]::Round(($endTime - (Get-Date)).TotalMinutes)
+            Write-Host "VM running... Expires in $remaining minutes"
+            Start-Sleep -Seconds 300
+          }
+        shell: pwsh
